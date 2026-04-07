@@ -1,0 +1,154 @@
+# LabFlow — docker-compose.prod.yml
+# Usado no servidor de deploy: constrói as imagens localmente a partir do código.
+# O Jenkins aciona: git pull + docker compose -f docker-compose.yml up -d --build
+#
+# Nota: em produção o arquivo docker-compose.yml do repositório já serve.
+# Este arquivo existe apenas como referência explícita de produção.
+
+version: "3.9"
+
+services:
+
+  postgres_auth:
+    image: postgres:16-alpine
+    container_name: postgres_auth
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       postgres_auth
+      POSTGRES_USER:     labflow
+      POSTGRES_PASSWORD: ${DB_PASS:-labflow}
+    volumes:
+      - pg_auth_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labflow -d postgres_auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres_project:
+    image: postgres:16-alpine
+    container_name: postgres_project
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       postgres_project
+      POSTGRES_USER:     labflow
+      POSTGRES_PASSWORD: ${DB_PASS:-labflow}
+    volumes:
+      - pg_project_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labflow -d postgres_project"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres_review:
+    image: postgres:16-alpine
+    container_name: postgres_review
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       postgres_review
+      POSTGRES_USER:     labflow
+      POSTGRES_PASSWORD: ${DB_PASS:-labflow}
+    volumes:
+      - pg_review_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labflow -d postgres_review"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      DB_HOST:    postgres_auth
+      DB_PORT:    5432
+      DB_NAME:    postgres_auth
+      DB_USER:    labflow
+      DB_PASS:    ${DB_PASS:-labflow}
+      JWT_SECRET: ${JWT_SECRET:-superSecretKeyForLabFlowJwtTokenGeneration2025!}
+    depends_on:
+      postgres_auth:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/v3/api-docs > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+
+  project-service:
+    build:
+      context: ./project-service
+      dockerfile: Dockerfile
+    container_name: project-service
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      DB_HOST:    postgres_project
+      DB_PORT:    5432
+      DB_NAME:    postgres_project
+      DB_USER:    labflow
+      DB_PASS:    ${DB_PASS:-labflow}
+      JWT_SECRET: ${JWT_SECRET:-superSecretKeyForLabFlowJwtTokenGeneration2025!}
+    depends_on:
+      postgres_project:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/v3/api-docs > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+
+  review-service:
+    build:
+      context: ./review-service
+      dockerfile: Dockerfile
+    container_name: review-service
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      DB_HOST:    postgres_review
+      DB_PORT:    5432
+      DB_NAME:    postgres_review
+      DB_USER:    labflow
+      DB_PASS:    ${DB_PASS:-labflow}
+      JWT_SECRET: ${JWT_SECRET:-superSecretKeyForLabFlowJwtTokenGeneration2025!}
+    depends_on:
+      postgres_review:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/v3/api-docs > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: labflow-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      project-service:
+        condition: service_healthy
+      review-service:
+        condition: service_healthy
+
+volumes:
+  pg_auth_data:
+  pg_project_data:
+  pg_review_data:

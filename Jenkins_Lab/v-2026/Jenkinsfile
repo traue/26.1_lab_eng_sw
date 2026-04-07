@@ -1,0 +1,131 @@
+// =============================================================================
+//  LabFlow — Jenkinsfile  (sem Nexus)
+//  Pipeline: Checkout → Testes → SonarQube → Quality Gate → Deploy
+// =============================================================================
+//
+//  Credenciais necessárias no Jenkins (Manage Jenkins → Credentials):
+//    deploy-server-key  → SSH Private Key (chave para a EC2 de deploy)
+//
+//  Ferramentas globais (Manage Jenkins → Tools):
+//    JDK-21    → JDK 21
+//    Maven-3.9 → Maven 3.9
+//
+//  SonarQube (Manage Jenkins → System → SonarQube servers):
+//    Nome: SonarQube-Server
+//    URL : http://\<IP-PRIVADO-SONAR\>:9000
+//    Token: gerado no SonarQube → Administration → Security → Tokens
+// =============================================================================
+
+pipeline {
+    agent any
+
+    environment {
+        SONAR_PRIVATE_IP = '10.0.0.0'     // <<< substitua pelo IP privado da EC2 SonarQube
+        DEPLOY_SERVER_IP = '10.0.0.0'     // <<< substitua pelo IP privado da EC2 de deploy
+        REPO_URL         = 'https://github.com/traue/LabFlow.git'
+        DEPLOY_DIR       = '/opt/labflow'
+        MAVEN_OPTS       = '-Xmx1024m -XX:MaxMetaspaceSize=256m'
+    }
+
+    tools {
+        maven 'Maven-3.9'
+        jdk   'JDK-21'
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+
+    stages {
+
+        // ── 1. Checkout ───────────────────────────────────────────────────────
+        stage('Checkout') {
+            steps {
+                checkout scm
+                sh 'echo "Branch: ${GIT_BRANCH} | Commit: $(echo ${GIT_COMMIT} | cut -c1-8)"'
+            }
+        }
+
+        // ── 2. Build & Testes Unitários ───────────────────────────────────────
+        stage('Build & Testes') {
+            steps {
+                sh 'mvn clean test -B -Dmaven.test.failure.ignore=false'
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true,
+                          testResults: '**/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        // ── 3. Análise SonarQube ──────────────────────────────────────────────
+        stage('SonarQube — Análise') {
+            steps {
+                withSonarQubeEnv('SonarQube-Server') {
+                    sh '''
+                        mvn sonar:sonar -B \
+                            -Dsonar.projectKey=labflow \
+                            -Dsonar.projectName="LabFlow" \
+                            -Dsonar.java.source=21 \
+                            -Dsonar.sourceEncoding=UTF-8
+                    '''
+                }
+            }
+        }
+
+        // ── 4. Quality Gate ───────────────────────────────────────────────────
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        // ── 5. Deploy no Servidor de Produção ─────────────────────────────────
+        // Estratégia: SSH → git pull → docker compose up --build
+        // Sem registry externo — as imagens são construídas no próprio servidor.
+        stage('Deploy — Produção') {
+            steps {
+                sshagent(['deploy-server-key']) {
+                    sh """
+                        echo "=== Deploy no servidor ${DEPLOY_SERVER_IP} (build #${BUILD_NUMBER}) ==="
+                        ssh -o StrictHostKeyChecking=no ec2-user@${DEPLOY_SERVER_IP} '
+                            set -e
+                            cd ${DEPLOY_DIR}
+
+                            echo "--- git pull ---"
+                            git pull origin main
+
+                            echo "--- docker compose up --build ---"
+                            docker compose -f docker-compose.yml up -d --build
+
+                            echo "--- limpando imagens antigas ---"
+                            docker image prune -f
+
+                            echo "--- status final ---"
+                            docker compose ps
+                        '
+                        echo "=== Deploy concluido — Build #${BUILD_NUMBER} ==="
+                    """
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
+        }
+        success {
+            echo "Pipeline #${currentBuild.number} concluida com SUCESSO."
+        }
+        failure {
+            echo "Pipeline #${currentBuild.number} FALHOU. Verifique os logs."
+        }
+    }
+}
