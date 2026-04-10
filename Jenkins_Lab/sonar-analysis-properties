@@ -1,8 +1,46 @@
-sonar.projectKey=vprofile
-sonar.projectName=vprofile-repo
+# =============================================================================
+# sonar-project.properties
+# Propriedades de análise do SonarQube para o projeto LabFlow
+# Projeto multi-módulo Maven (auth-service, project-service, review-service)
+#
+# NOTA: Em projetos Maven multi-módulo, é preferível usar o
+#       sonar-maven-plugin (mvn sonar:sonar) ao invés do sonar-scanner,
+#       pois ele detecta automaticamente os módulos e seus sources/binaries.
+#       Este arquivo serve como referência / fallback.
+# =============================================================================
+
+sonar.projectKey=labflow
+sonar.projectName=LabFlow
 sonar.projectVersion=1.0
-sonar.sources=src/
-sonar.java.binaries=target/test-classes/com/visualpathit/account/controllerTest/
-sonar.junit.reportsPath=target/surefire-reports/
-sonar.jacoco.reportsPath=target/jacoco.exec
-sonar.java.checkstyle.reportPaths=target/checkstyle-result.xml
+
+# Módulos do projeto
+sonar.modules=auth-service,project-service,review-service
+
+# Encoding
+sonar.sourceEncoding=UTF-8
+
+# --- Configuração por módulo ---
+
+# auth-service
+auth-service.sonar.projectName=Auth Service
+auth-service.sonar.sources=src/main/java
+auth-service.sonar.tests=src/test/java
+auth-service.sonar.java.binaries=target/classes
+auth-service.sonar.java.test.binaries=target/test-classes
+auth-service.sonar.junit.reportsPath=target/surefire-reports
+
+# project-service
+project-service.sonar.projectName=Project Service
+project-service.sonar.sources=src/main/java
+project-service.sonar.tests=src/test/java
+project-service.sonar.java.binaries=target/classes
+project-service.sonar.java.test.binaries=target/test-classes
+project-service.sonar.junit.reportsPath=target/surefire-reports
+
+# review-service
+review-service.sonar.projectName=Review Service
+review-service.sonar.sources=src/main/java
+review-service.sonar.tests=src/test/java
+review-service.sonar.java.binaries=target/classes
+review-service.sonar.java.test.binaries=target/test-classes
+review-service.sonar.junit.reportsPath=target/surefire-reports
